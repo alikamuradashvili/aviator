@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aviator Replica Visual</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #0d0d0d; min-height: 100vh; }
+  </style>
+</head>
+<body class="min-h-screen text-white">
+<div id="root" class="min-h-screen"></div>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/framer-motion@10.18.0/dist/framer-motion.umd.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<script type="text/babel">
+const { useEffect, useRef, useState } = React;
+const motionFallback = new Proxy({}, { get: (_, tag) => (props) => React.createElement(tag, props, props.children) });
+const MotionLib = window.framerMotion || window.Motion || { motion: motionFallback, AnimatePresence: React.Fragment };
+const { motion = motionFallback, AnimatePresence = React.Fragment } = MotionLib;
+
+function AviatorReplica() {
+  const [running, setRunning] = useState(false);
+  const [multiplier, setMultiplier] = useState(1.0);
+  const [crashAt, setCrashAt] = useState(null);
+  const [crashed, setCrashed] = useState(false);
+  const [autoEnabled, setAutoEnabled] = useState(false);
+  const [autoTarget, setAutoTarget] = useState(2.0);
+  const rafRef = useRef(null);
+  const startTimestampRef = useRef(null);
+  const speedRef = useRef(0.0006); // slower growth (~2x slower than before)
+  const firstStartRef = useRef(true);
+
+  const historyValues = [2.26, 4.23, 2.14, 4.82, 3.17, 1.65, 1.62, 1.75, 1.13, 1.08, 1.13, 1.46, 1.48, 18.38, 2.42, 1.42, 1.43, 1.57];
+
+  function randomCrash() {
+    const r = Math.random();
+    if (r < 0.7) return +(1 + Math.random() * 2).toFixed(2);
+    if (r < 0.9) return +(1 + Math.random() * 6).toFixed(2);
+    return +(5 + Math.random() * 50).toFixed(2);
+  }
+
+  function start() {
+    const crash = firstStartRef.current ? 2.26 : randomCrash();
+    firstStartRef.current = false;
+    setMultiplier(1);
+    setCrashAt(crash);
+    setCrashed(false);
+    setRunning(true);
+    startTimestampRef.current = null;
+  }
+
+  function stop(asCrash = false) {
+    setRunning(false);
+    setCrashed(asCrash);
+  }
+
+  useEffect(() => {
+    if (!running) return;
+
+    function step(ts) {
+      if (!startTimestampRef.current) startTimestampRef.current = ts;
+      const elapsed = ts - startTimestampRef.current;
+      const m = Math.exp(speedRef.current * elapsed);
+
+      if (crashAt && m >= crashAt) {
+        setMultiplier(crashAt);
+        stop(true);
+        return;
+      }
+
+      setMultiplier(m);
+
+      if (autoEnabled && autoTarget && m >= autoTarget) {
+        stop(false);
+        setMultiplier(m);
+        return;
+      }
+
+      rafRef.current = requestAnimationFrame(step);
+    }
+
+    rafRef.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [running, crashAt, autoEnabled, autoTarget]);
+
+  const planeTargetX = running ? 700 : 0;
+  const planeTargetY = running ? -240 : 0;
+
+  return (
+    <div className="w-full h-full bg-[#0d0d0d] text-white font-sans p-4 md:p-6 select-none">
+      <div className="flex justify-center gap-3 text-sm font-semibold py-2">
+        {historyValues.map((v, i) => (
+          <div key={i} className={v > 5 ? "text-pink-400" : "text-cyan-400"}>{v}x</div>
+        ))}
+      </div>
+
+      <div className="w-full text-center bg-[#b47a00] text-black font-bold py-1 rounded-t-md">FUN MODE</div>
+
+      <div className="relative w-full h-[480px] bg-black overflow-hidden flex items-center justify-center border border-[#1f1f1f]">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,#1e3a5f,#000)] opacity-60" />
+        <div className="absolute inset-0 bg-[linear-gradient(120deg,rgba(255,255,255,0.04),rgba(255,255,255,0))]" />
+
+        <div className="relative text-6xl md:text-7xl font-bold drop-shadow-lg" aria-live="polite">{multiplier.toFixed(2)}x</div>
+        <div className="absolute top-4 left-4 text-sm text-gray-300">Crash @ {crashAt ? `${crashAt}x` : "?"}</div>
+        <div className="absolute top-4 right-4 text-sm text-gray-300">Auto {autoEnabled ? `ON @ ${autoTarget}x` : "OFF"}</div>
+
+        <motion.div
+          className="absolute bottom-6 left-6 w-20"
+          animate={{ x: planeTargetX, y: planeTargetY, rotate: running ? [0, 5, 0] : 0 }}
+          transition={{ duration: 6, ease: "easeInOut", repeat: running ? Infinity : 0, repeatType: "mirror" }}
+        >
+          <motion.div
+            animate={{ y: running ? [-6, 8, -6] : 0 }}
+            transition={{ duration: 3, repeat: running ? Infinity : 0, repeatType: "mirror" }}
+          >
+            <img
+              src="https://raw.githubusercontent.com/astrit/css.gg/master/icons/svg/airplane.svg"
+              className="w-full invert drop-shadow-[0_0_8px_rgba(255,255,255,0.35)]"
+              alt="Plane"
+            />
+          </motion.div>
+        </motion.div>
+
+        <AnimatePresence>
+          {crashed && !running && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="absolute inset-0 flex items-center justify-center bg-black/70 text-red-400 text-2xl font-bold"
+            >
+              Crashed at {crashAt}x
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <div className="w-full bg-[#111] mt-4 p-4 rounded-xl flex flex-col md:flex-row gap-4 border border-[#1f1f1f]">
+        {[1, 2].map((slot) => (
+          <div key={slot} className="flex-1 bg-[#1a1a1a] p-4 rounded-xl shadow-inner border border-[#222] space-y-3">
+            <div className="flex justify-between text-xs text-gray-400">
+              <span>Bet</span>
+              <span>Auto</span>
+            </div>
+
+            <div className="bg-black p-3 rounded-lg text-center text-xl font-bold">1.00 USD</div>
+
+            <div className="flex items-center gap-2 text-sm">
+              <input
+                type="number"
+                min="1"
+                step="0.1"
+                value={autoTarget}
+                onChange={(e) => setAutoTarget(Math.max(1, Number(e.target.value) || 1))}
+                className="flex-1 bg-[#0f0f0f] border border-[#222] rounded px-2 py-2 text-white"
+              />
+              <button
+                onClick={() => setAutoEnabled((v) => !v)}
+                className={`px-3 py-2 rounded font-semibold text-xs border ${autoEnabled ? "bg-emerald-500 text-black border-emerald-400" : "bg-[#0f0f0f] border-[#222] text-gray-200"}`}
+              >
+                {autoEnabled ? "Auto ON" : "Auto OFF"}
+              </button>
+            </div>
+
+            <button
+              onClick={() => (running ? stop(false) : start())}
+              className={`w-full py-3 rounded-lg text-black font-bold text-xl ${running ? "bg-red-500" : "bg-green-500"}`}
+            >
+              {running ? "Cash Out" : "Bet"}
+            </button>
+
+            <div className="flex justify-center gap-4 text-gray-400 text-sm">
+              {[1, 2, 5, 10].map((n) => (
+                <button key={n} className="hover:text-white">{n}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+root.render(<AviatorReplica />);
+</script>
+</body>
+</html>
